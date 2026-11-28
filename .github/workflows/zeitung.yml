@@ -1,0 +1,55 @@
+name: Morgenzeitung
+
+on:
+  schedule:
+    # 05:35 UTC = 06:35 Uhr (Winter) / 07:35 Uhr (Sommer); turi2 am Morgen erscheint ca. 06:15
+    - cron: "35 5 * * *"
+  workflow_dispatch: {}   # manuell starten: Actions → Morgenzeitung → Run workflow
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Schrift fürs Cover
+        run: sudo apt-get install -y --no-install-recommends fonts-ebgaramond fonts-dejavu-core || true
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Zeitung bauen
+        env:
+          PFAD: ${{ secrets.ZEITUNG_PFAD }}
+        run: |
+          if [ -z "$PFAD" ]; then echo "Secret ZEITUNG_PFAD fehlt (siehe README)"; exit 1; fi
+          python -W ignore zeitung.py \
+            --out "site/$PFAD" \
+            --base-url "${{ steps.pages.outputs.base_url }}/$PFAD/"
+          printf 'User-agent: *\nDisallow: /\n' > site/robots.txt
+          touch site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

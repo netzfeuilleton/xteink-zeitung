@@ -1,0 +1,6 @@
+feedparser==6.0.14
+requests==2.34.2
+trafilatura==2.4.0
+EbookLib==0.21
+lxml==6.2.0
+pillow==13.0.0
