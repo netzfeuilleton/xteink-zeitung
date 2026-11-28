@@ -809,6 +809,45 @@ def schreibe_opds(out: Path, base_url: str) -> None:
 """
     (out / "opds.xml").write_text(xml, encoding="utf-8")
     (out / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
+    schreibe_download_seite(out)
+
+
+def schreibe_download_seite(out: Path) -> None:
+    """Schlichte HTML-Seite für E-Reader-Browser ohne OPDS (z. B. Tolino): Links direkt aufs EPUB."""
+    ausgaben = sorted(out.glob("zeitung-*.epub"), reverse=True)
+    if not ausgaben:
+        return
+    neueste = ausgaben[0]
+    d0 = dt.date.fromisoformat(neueste.stem.removeprefix("zeitung-"))
+    cover = neueste.with_suffix(".jpg")
+    bild = (f'<p><a href="{neueste.name}"><img src="{cover.name}" alt="Titelseite" width="240"></a></p>'
+            if cover.exists() else "")
+    aeltere = "".join(
+        f'<li><a href="{p.name}">{html.escape(datum_lang(dt.date.fromisoformat(p.stem.removeprefix("zeitung-"))))}</a></li>'
+        for p in ausgaben[1:])
+    seite = f"""<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{html.escape(ZEITUNGSNAME)}</title>
+<style>
+body {{ font-family: Georgia, serif; margin: 1em; color: #000; background: #fff; }}
+h1 {{ font-size: 1.8em; text-align: center; border-top: 3px double #000; border-bottom: 3px double #000;
+      padding: 0.3em 0; margin: 0 0 0.8em; }}
+.heute {{ display: block; font-size: 1.4em; font-weight: bold; text-align: center; border: 2px solid #000;
+          padding: 0.7em; margin: 0.5em 0 1em; color: #000; text-decoration: none; }}
+p {{ text-align: center; }}
+h2 {{ font-size: 1.1em; border-bottom: 1px solid #000; margin-top: 1.5em; }}
+li {{ font-size: 1.15em; margin: 0.6em 0; }}
+a {{ color: #000; }}
+</style></head><body>
+<h1>{html.escape(ZEITUNGSNAME)}</h1>
+<a class="heute" href="{neueste.name}">Ausgabe vom {html.escape(datum_lang(d0))} herunterladen</a>
+{bild}
+{"<h2>Frühere Ausgaben</h2><ul>" + aeltere + "</ul>" if aeltere else ""}
+</body></html>
+"""
+    (out / "index.html").write_text(seite, encoding="utf-8")
 
 
 def hole_alte_ausgaben(out: Path, base_url: str) -> None:

@@ -36,6 +36,15 @@ Im OPDS-Browser erscheint jede Ausgabe mit Cover. Danach jeden Morgen: **OPDS Br
 
 Den Server kannst du auch bequemer im Browser eintragen: Am Gerät *File Transfer* starten und dann `http://<geräte-ip>/settings` öffnen.
 
+## Am Tolino (oder einem anderen E-Reader mit Browser)
+
+Der Tolino kennt kein OPDS. Dafür gibt es unter dem geheimen Pfad eine einfache Download-Seite:
+`https://<DEIN-NAME>.github.io/xteink-zeitung/<ZEITUNG_PFAD>/`
+
+Am Tolino: *Mehr → Beta-Funktionen → Webbrowser*, die Adresse öffnen und als Lesezeichen speichern.
+Danach jeden Morgen auf „Ausgabe vom … herunterladen“ tippen, das Buch landet in der Bibliothek.
+(Funktioniert z. B. mit vision 6, shine 3, page 2, epos 3 – nicht mit shine 6, shine color, vision color.)
+
 ## Anpassen
 
 Oben in `zeitung.py`:
