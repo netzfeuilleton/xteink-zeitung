@@ -513,13 +513,10 @@ def waehle_highlights(ressorts: list[Ressort]) -> None:
 
 
 # ---------- Cover (480×800, erscheint in der Bibliothek und im OPDS-Browser) ----------
-SCHRIFTEN = {
-    "fett": ["EBGaramond-Bold.*", "EBGaramond12-Bold.*", "Georgia Bold.ttf",
-             "LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf"],
-    "normal": ["EBGaramond-Regular.*", "EBGaramond12-Regular.*", "Georgia.ttf",
-               "LiberationSerif-Regular.ttf", "DejaVuSerif.ttf"],
-    "kursiv": ["EBGaramond-Italic.*", "EBGaramond12-Italic.*", "Georgia Italic.ttf",
-               "LiberationSerif-Italic.ttf", "DejaVuSerif-Italic.ttf"],
+SCHRIFTEN = {   # eine Familie durchgehend: Georgia (Mac), sonst Liberation Serif, sonst DejaVu
+    "fett": ["Georgia Bold.ttf", "LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf"],
+    "normal": ["Georgia.ttf", "LiberationSerif-Regular.ttf", "DejaVuSerif.ttf"],
+    "kursiv": ["Georgia Italic.ttf", "LiberationSerif-Italic.ttf", "DejaVuSerif-Italic.ttf"],
 }
 SCHRIFT_ORDNER = ["/usr/share/fonts", "/System/Library/Fonts", "/Library/Fonts"]
 _schrift_cache: dict = {}
@@ -559,7 +556,9 @@ def schrift(art: str, groesse: int):
                         _schrift_gemeldet.add(art)
                         log(f"Schrift ({art}): {f.name}")
                     break
-                log(f"Schrift {f.name} übersprungen (Umlaute fehlen)")
+                if f.name not in _schrift_gemeldet:
+                    _schrift_gemeldet.add(f.name)
+                    log(f"Schrift {f.name} übersprungen (Umlaute fehlen)")
         if font:
             break
     _schrift_cache[key] = font or ImageFont.load_default(groesse)
