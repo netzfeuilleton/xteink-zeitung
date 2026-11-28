@@ -610,12 +610,14 @@ def baue_cover(ressorts: list[Ressort], bilder: Bilder, heute: dt.date) -> bytes
 
     top = next((r for r in ressorts if r.name.startswith("FAZ") and r.highlight), None) \
         or next((r for r in ressorts if r.highlight), None)
+    rest = [r for r in ressorts if r.highlight and r is not top]
+    unten = H - 36 - 76 * len(rest)          # Platz für die Meldungen unten ist fest reserviert
     if top:
         a = top.highlight
-        pfad = zuschnitt(bilder, a.bild, W - 2 * R, 260) if a.bild else ""
+        pfad = zuschnitt(bilder, a.bild, W - 2 * R, 225) if a.bild else ""
         if pfad:
             img.paste(bilder.pil[pfad], (R, y))
-            y += 260 + 12
+            y += 225 + 12
         d.text((R, y), top.name.upper() + " · AUFMACHER", font=schrift("fett", 14), fill=0)
         y += 22
         f = schrift("fett", 28)
@@ -624,12 +626,15 @@ def baue_cover(ressorts: list[Ressort], bilder: Bilder, heute: dt.date) -> bytes
             y += 33
         y += 4
         f = schrift("normal", 19)
-        for z in umbrechen(d, a.teaser, f, W - 2 * R, 3):
+        zeilen = umbrechen(d, a.teaser, f, W - 2 * R, 3)
+        passt = max(0, (unten - 12 - y) // 24)
+        if len(zeilen) > passt:               # Anriss kürzen, statt in die Meldungen zu laufen
+            zeilen = umbrechen(d, a.teaser, f, W - 2 * R, passt) if passt else []
+        for z in zeilen:
             d.text((R, y), z, font=f, fill=0)
             y += 24
 
-    rest = [r for r in ressorts if r.highlight and r is not top]
-    y = max(y + 14, H - 36 - 76 * len(rest))
+    y = max(y + 14, unten)
     for r in rest:
         linie(y)
         d.text((R, y + 8), r.name.upper(), font=schrift("fett", 13), fill=0)
