@@ -514,12 +514,28 @@ def waehle_highlights(ressorts: list[Ressort]) -> None:
 
 # ---------- Cover (480×800, erscheint in der Bibliothek und im OPDS-Browser) ----------
 SCHRIFTEN = {
-    "fett": ["EBGaramond-Bold.*", "EBGaramond12-Bold.*", "Georgia Bold.ttf", "DejaVuSerif-Bold.ttf"],
-    "normal": ["EBGaramond-Regular.*", "EBGaramond12-Regular.*", "Georgia.ttf", "DejaVuSerif.ttf"],
-    "kursiv": ["EBGaramond-Italic.*", "EBGaramond12-Italic.*", "Georgia Italic.ttf", "DejaVuSerif-Italic.ttf"],
+    "fett": ["EBGaramond-Bold.*", "EBGaramond12-Bold.*", "Georgia Bold.ttf",
+             "LiberationSerif-Bold.ttf", "DejaVuSerif-Bold.ttf"],
+    "normal": ["EBGaramond-Regular.*", "EBGaramond12-Regular.*", "Georgia.ttf",
+               "LiberationSerif-Regular.ttf", "DejaVuSerif.ttf"],
+    "kursiv": ["EBGaramond-Italic.*", "EBGaramond12-Italic.*", "Georgia Italic.ttf",
+               "LiberationSerif-Italic.ttf", "DejaVuSerif-Italic.ttf"],
 }
 SCHRIFT_ORDNER = ["/usr/share/fonts", "/System/Library/Fonts", "/Library/Fonts"]
 _schrift_cache: dict = {}
+_schrift_gemeldet: set = set()
+
+
+PRUEFZEICHEN = "äöüÄÖÜß’„“–€"
+
+
+def hat_alle_zeichen(font) -> bool:
+    """Fehlende Zeichen zeichnet eine Schrift als dasselbe Ersatzkästchen – das erkennen wir hier."""
+    def maske(z):
+        m = font.getmask(z)
+        return m.size, bytes(m)
+    leer = maske("\U000F0000")       # Zeichen aus der Private Use Area → garantiert Ersatzkästchen
+    return all(maske(z) != leer for z in PRUEFZEICHEN)
 
 
 def schrift(art: str, groesse: int):
@@ -534,10 +550,16 @@ def schrift(art: str, groesse: int):
                 continue
             for f in sorted(Path(ordner).rglob(muster)):
                 try:
-                    font = ImageFont.truetype(str(f), groesse)
-                    break
+                    kandidat = ImageFont.truetype(str(f), groesse)
                 except OSError:
-                    pass
+                    continue
+                if hat_alle_zeichen(kandidat):
+                    font = kandidat
+                    if art not in _schrift_gemeldet:
+                        _schrift_gemeldet.add(art)
+                        log(f"Schrift ({art}): {f.name}")
+                    break
+                log(f"Schrift {f.name} übersprungen (Umlaute fehlen)")
         if font:
             break
     _schrift_cache[key] = font or ImageFont.load_default(groesse)
