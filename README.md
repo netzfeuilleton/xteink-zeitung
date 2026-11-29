@@ -45,6 +45,22 @@ Am Tolino: *Mehr → Beta-Funktionen → Webbrowser*, die Adresse öffnen und al
 Danach jeden Morgen auf „Ausgabe vom … herunterladen“ tippen, das Buch landet in der Bibliothek.
 (Funktioniert z. B. mit vision 6, shine 3, page 2, epos 3 – nicht mit shine 6, shine color, vision color.)
 
+## Zuverlässiger Start über cron-job.org
+
+GitHubs eigener Zeitplan ist nur „best effort“ (Läufe können sich verspäten oder ausfallen).
+Den eigentlichen Start übernimmt deshalb cron-job.org; der GitHub-Zeitplan bleibt als Rückfallebene
+und baut nichts neu, wenn die Ausgabe schon online ist.
+
+1. **GitHub-Token** (fine-grained) unter <https://github.com/settings/personal-access-tokens/new>:
+   nur Repository `xteink-zeitung`, Berechtigung *Actions: Read and write*, sonst nichts.
+2. **Cronjob bei cron-job.org**:
+   - URL: `https://api.github.com/repos/<DEIN-NAME>/xteink-zeitung/actions/workflows/zeitung.yml/dispatches`
+   - Zeitplan: täglich 06:35, Zeitzone Europe/Berlin
+   - Methode: `POST`, Body: `{"ref":"main"}`
+   - Header: `Accept: application/vnd.github+json`, `Authorization: Bearer <TOKEN>`,
+     `X-GitHub-Api-Version: 2022-11-28`
+   - Erfolgreiche Antwort: HTTP `204`
+
 ## Anpassen
 
 Oben in `zeitung.py`:
