@@ -2,8 +2,12 @@ name: Morgenzeitung
 
 on:
   schedule:
-    # 05:35 UTC = 06:35 Uhr (Winter) / 07:35 Uhr (Sommer); turi2 am Morgen erscheint ca. 06:15
+    # 05:35 UTC = 06:35 Uhr (Winter) / 07:35 Uhr (Sommer); turi2 am Morgen erscheint ca. 06:15.
+    # GitHub lässt geplante Läufe bei hoher Last manchmal ausfallen – daher zwei Ersatz-Termine.
+    # Ist die Ausgabe schon online, bauen die Ersatz-Läufe nichts neu (--nur-wenn-fehlt).
     - cron: "35 5 * * *"
+    - cron: "13 6 * * *"
+    - cron: "47 6 * * *"
   workflow_dispatch: {}   # manuell starten: Actions → Morgenzeitung → Run workflow
 
 permissions:
@@ -41,7 +45,9 @@ jobs:
           PFAD: ${{ secrets.ZEITUNG_PFAD }}
         run: |
           if [ -z "$PFAD" ]; then echo "Secret ZEITUNG_PFAD fehlt (siehe README)"; exit 1; fi
-          python -W ignore zeitung.py \
+          EXTRA=""
+          if [ "${{ github.event_name }}" = "schedule" ]; then EXTRA="--nur-wenn-fehlt"; fi
+          python -W ignore zeitung.py $EXTRA \
             --out "site/$PFAD" \
             --base-url "${{ steps.pages.outputs.base_url }}/$PFAD/"
           printf 'User-agent: *\nDisallow: /\n' > site/robots.txt

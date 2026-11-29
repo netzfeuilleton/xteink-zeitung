@@ -875,6 +875,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="site", help="Ausgabeordner")
     ap.add_argument("--base-url", default="", help="Öffentliche URL des Ausgabeordners (mit / am Ende)")
+    ap.add_argument("--nur-wenn-fehlt", action="store_true",
+                    help="Nichts neu bauen, wenn die heutige Ausgabe schon online ist (für Ersatz-Läufe)")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -883,6 +885,14 @@ def main() -> None:
 
     jetzt = dt.datetime.now(dt.timezone.utc)
     heute = jetzt.astimezone(TZ).date()
+    ziel = out / f"zeitung-{heute.isoformat()}.epub"
+
+    hole_alte_ausgaben(out, base)
+    if args.nur_wenn_fehlt and ziel.exists():
+        log(f"Ausgabe {ziel.name} ist schon online – nichts zu tun.")
+        schreibe_opds(out, base)
+        return
+
     bilder = Bilder()
 
     ressorts = []
@@ -895,8 +905,6 @@ def main() -> None:
     if not any(r.artikel for r in ressorts):
         sys.exit("Keine Artikel gefunden – breche ab.")
 
-    hole_alte_ausgaben(out, base)
-    ziel = out / f"zeitung-{heute.isoformat()}.epub"
     cover = baue_epub(ressorts, bilder, heute, ziel)
     if cover:
         ziel.with_suffix(".jpg").write_bytes(cover)
