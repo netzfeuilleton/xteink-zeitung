@@ -57,5 +57,22 @@ jobs:
         with:
           path: site
 
+      # GitHub findet das eben hochgeladene Paket manchmal erst nach ein paar Sekunden
+      # („No artifacts named github-pages were found“) – dann kurz warten und erneut versuchen.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
+        run: sleep 60
+
+      - if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
         uses: actions/deploy-pages@v4
