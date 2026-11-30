@@ -936,7 +936,7 @@ def main() -> None:
     bilder = Bilder()
 
     ressorts = []
-    for quelle in (turi2, verge, faz_feuilleton):
+    for quelle in (turi2, faz_feuilleton, verge):   # Reihenfolge im EPUB
         try:
             ressorts.append(quelle(bilder, jetzt))
         except Exception as e:  # noqa: BLE001 – eine kaputte Quelle soll nicht alles stoppen
