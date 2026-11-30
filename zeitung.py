@@ -305,7 +305,8 @@ def turi2(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     res = Ressort("turi2")
     feed = lade_feed(TURI2_FEED)
     newsletter = [e for e in feed.entries
-                  if any(t.get("term", "").lower() == "newsletter" for t in e.get("tags", []))]
+                  if any(t.get("term", "").lower() == "newsletter" for t in e.get("tags", []))
+                  and e.title.lower().startswith("turi2 am")]   # keine „Anzeige: …“-Beiträge
     if not newsletter:
         log("turi2: kein Newsletter im Feed gefunden")
         return res
