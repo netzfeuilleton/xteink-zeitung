@@ -60,6 +60,11 @@ und baut nichts neu, wenn die Ausgabe schon online ist.
    - Header: `Accept: application/vnd.github+json`, `Authorization: Bearer <TOKEN>`,
      `X-GitHub-Api-Version: 2022-11-28`
    - Erfolgreiche Antwort: HTTP `204`
+3. **Zweiter Cronjob als Ersatz** (gleiche Einstellungen), täglich **07:20**, aber mit Body
+   `{"ref":"main","inputs":{"modus":"nur-wenn-fehlt"}}` – baut nur, wenn die Ausgabe noch fehlt.
+
+Jeder Lauf prüft am Ende, ob die heutige EPUB öffentlich abrufbar ist; sonst schlägt er fehl und
+GitHub schickt eine E-Mail.
 
 ## Anpassen
 
