@@ -1,14 +1,21 @@
 name: Morgenzeitung
 
+# Gestartet wird die Zeitung von cron-job.org (pünktlich, siehe README):
+#   06:35 Uhr  modus=neu             → baut die Ausgabe
+#   07:20 Uhr  modus=nur-wenn-fehlt  → Ersatz, baut nur, wenn die Ausgabe nicht online ist
+# GitHubs eigener Zeitplan ist nur „best effort“ (Läufe kamen Stunden zu spät oder gar nicht)
+# und bleibt deshalb bloß als dritte Ebene – ebenfalls mit nur-wenn-fehlt.
 on:
   schedule:
-    # 05:35 UTC = 06:35 Uhr (Winter) / 07:35 Uhr (Sommer); turi2 am Morgen erscheint ca. 06:15.
-    # GitHub lässt geplante Läufe bei hoher Last manchmal ausfallen – daher zwei Ersatz-Termine.
-    # Ist die Ausgabe schon online, bauen die Ersatz-Läufe nichts neu (--nur-wenn-fehlt).
     - cron: "35 5 * * *"
-    - cron: "13 6 * * *"
     - cron: "47 6 * * *"
-  workflow_dispatch: {}   # manuell starten: Actions → Morgenzeitung → Run workflow
+  workflow_dispatch:
+    inputs:
+      modus:
+        description: "neu = immer neu bauen · nur-wenn-fehlt = nur bauen, wenn die heutige Ausgabe noch nicht online ist"
+        type: choice
+        options: [neu, nur-wenn-fehlt]
+        default: neu
 
 permissions:
   contents: read
@@ -46,7 +53,9 @@ jobs:
         run: |
           if [ -z "$PFAD" ]; then echo "Secret ZEITUNG_PFAD fehlt (siehe README)"; exit 1; fi
           EXTRA=""
-          if [ "${{ github.event_name }}" = "schedule" ]; then EXTRA="--nur-wenn-fehlt"; fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.modus }}" = "nur-wenn-fehlt" ]; then
+            EXTRA="--nur-wenn-fehlt"
+          fi
           python -W ignore zeitung.py $EXTRA \
             --out "site/$PFAD" \
             --base-url "${{ steps.pages.outputs.base_url }}/$PFAD/"
@@ -76,3 +85,21 @@ jobs:
 
       - if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
         uses: actions/deploy-pages@v4
+
+      # Erfolgskontrolle: Ist die heutige Ausgabe wirklich öffentlich abrufbar?
+      # Wenn nicht, schlägt der Lauf fehl und GitHub schickt eine E-Mail.
+      - name: Erfolgskontrolle
+        env:
+          PFAD: ${{ secrets.ZEITUNG_PFAD }}
+          BASIS: ${{ steps.pages.outputs.base_url }}
+        run: |
+          DATEI="zeitung-$(TZ=Europe/Berlin date +%F).epub"
+          for i in $(seq 1 12); do
+            if curl -sfI "$BASIS/$PFAD/$DATEI" > /dev/null; then
+              echo "OK: $DATEI ist online."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$DATEI ist nach der Veröffentlichung nicht abrufbar."
+          exit 1
