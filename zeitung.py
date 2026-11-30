@@ -263,7 +263,18 @@ def ist_frisch(t: dt.datetime | None, jetzt: dt.datetime) -> bool:
 # --------------------------------------------------------------------------
 # Quellen
 # --------------------------------------------------------------------------
-def lade_feed(url: str):
+def lade_feed(url: str, cache_umgehen: bool = False):
+    """Lädt einen Feed. cache_umgehen=True hängt einen Zeitstempel an: turi2 liegt hinter Cloudflare,
+    das den Feed bis zu 4 h zwischenspeichert – sonst fehlte morgens „turi2 am Morgen“.
+    (Nicht für alle Feeds: The Verge antwortet auf Parameter mit 404.)"""
+    if cache_umgehen:
+        frisch = f"{url}{'&' if '?' in url else '?'}nocache={int(dt.datetime.now().timestamp())}"
+        try:
+            r = session.get(frisch, timeout=30, headers={"Cache-Control": "no-cache"})
+            r.raise_for_status()
+            return feedparser.parse(r.content)
+        except requests.RequestException as e:
+            log("  frischer Abruf fehlgeschlagen, nehme normale Adresse:", e)
     r = session.get(url, timeout=30)
     r.raise_for_status()
     return feedparser.parse(r.content)
@@ -303,7 +314,7 @@ def ohne_turi2_werbung(h: str) -> str:
 def turi2(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     """turi2-Newsletter der letzten 24 h (am Abend + am Morgen), sonst der neueste."""
     res = Ressort("turi2")
-    feed = lade_feed(TURI2_FEED)
+    feed = lade_feed(TURI2_FEED, cache_umgehen=True)
     newsletter = [e for e in feed.entries
                   if any(t.get("term", "").lower() == "newsletter" for t in e.get("tags", []))
                   and e.title.lower().startswith("turi2 am")]   # keine „Anzeige: …“-Beiträge
@@ -902,6 +913,7 @@ def main() -> None:
             ressorts.append(quelle(bilder, jetzt))
         except Exception as e:  # noqa: BLE001 – eine kaputte Quelle soll nicht alles stoppen
             log(f"Quelle {quelle.__name__} fehlgeschlagen:", e)
+            print(f"::warning::Quelle {quelle.__name__} fehlt in der heutigen Ausgabe: {e}", flush=True)
 
     if not any(r.artikel for r in ressorts):
         sys.exit("Keine Artikel gefunden – breche ab.")
