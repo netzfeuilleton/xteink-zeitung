@@ -1,14 +1,10 @@
 name: Morgenzeitung
 
-# Gestartet wird die Zeitung von cron-job.org (pünktlich, siehe README):
-#   06:35 Uhr  modus=neu             → baut die Ausgabe
-#   07:20 Uhr  modus=nur-wenn-fehlt  → Ersatz, baut nur, wenn die Ausgabe nicht online ist
-# GitHubs eigener Zeitplan ist nur „best effort“ (Läufe kamen Stunden zu spät oder gar nicht)
-# und bleibt deshalb bloß als dritte Ebene – ebenfalls mit nur-wenn-fehlt.
+# Ablauf – alles als Folge des Anstoßes, nichts zeitgesteuert bei GitHub:
+#   cron-job.org (06:35 Uhr) → bauen → veröffentlichen → Erfolgskontrolle
+#   Schlägt irgendein Schritt fehl, stößt der Lauf am Ende genau EINE Wiederholung an
+#   (modus=nur-wenn-fehlt, wiederholung=true – die ihrerseits nicht mehr wiederholt).
 on:
-  schedule:
-    - cron: "35 5 * * *"
-    - cron: "47 6 * * *"
   workflow_dispatch:
     inputs:
       modus:
@@ -16,11 +12,20 @@ on:
         type: choice
         options: [neu, nur-wenn-fehlt]
         default: neu
+      wiederholung:
+        description: "intern: dieser Lauf ist bereits die automatische Wiederholung"
+        type: boolean
+        default: false
+      fehler_simulieren:
+        description: "Test: Lauf vor dem Veröffentlichen absichtlich scheitern lassen"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write     # für die automatische Wiederholung
 
 concurrency:
   group: pages
@@ -53,7 +58,7 @@ jobs:
         run: |
           if [ -z "$PFAD" ]; then echo "Secret ZEITUNG_PFAD fehlt (siehe README)"; exit 1; fi
           EXTRA=""
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.modus }}" = "nur-wenn-fehlt" ]; then
+          if [ "${{ inputs.modus }}" = "nur-wenn-fehlt" ]; then
             EXTRA="--nur-wenn-fehlt"
           fi
           python -W ignore zeitung.py $EXTRA \
@@ -61,6 +66,12 @@ jobs:
             --base-url "${{ steps.pages.outputs.base_url }}/$PFAD/"
           printf 'User-agent: *\nDisallow: /\n' > site/robots.txt
           touch site/index.html
+
+      - name: Fehler simulieren (nur Test)
+        if: inputs.fehler_simulieren
+        run: |
+          echo "::error::Absichtlicher Testfehler"
+          exit 1
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -103,3 +114,13 @@ jobs:
           done
           echo "::error::$DATEI ist nach der Veröffentlichung nicht abrufbar."
           exit 1
+
+      # Folge eines Fehlschlags: genau eine Wiederholung anstoßen (nicht aus einer Wiederholung heraus).
+      - name: Wiederholung anstoßen
+        if: failure() && !inputs.wiederholung
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::warning::Lauf fehlgeschlagen – stoße eine Wiederholung an."
+          gh workflow run zeitung.yml --repo "${{ github.repository }}" --ref main \
+            -f modus=nur-wenn-fehlt -f wiederholung=true

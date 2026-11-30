@@ -16,6 +16,7 @@ import io
 import json
 import re
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
@@ -47,6 +48,8 @@ BILDER = True                 # Bilder einbetten (Graustufen-JPEG)
 BILD_BREITE = 480             # Displaybreite des X4
 MAX_BILDER = 150             # Obergrenze pro Ausgabe, hält das EPUB klein
 AUSGABEN_BEHALTEN = 7         # so viele Tage bleiben im Katalog
+TURI2_WARTEN_MINUTEN = 30     # werktags so lange auf „turi2 am Morgen“ von heute warten
+TURI2_PRUEF_ABSTAND = 120     # Sekunden zwischen zwei Abrufen beim Warten
 
 WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
@@ -311,13 +314,38 @@ def ohne_turi2_werbung(h: str) -> str:
     return "".join(etree.tostring(k, encoding="unicode", method="xml") for k in doc)
 
 
+def turi2_newsletter(feed) -> list:
+    return [e for e in feed.entries
+            if any(t.get("term", "").lower() == "newsletter" for t in e.get("tags", []))
+            and e.title.lower().startswith("turi2 am")]   # keine „Anzeige: …“-Beiträge
+
+
+def turi2_newsletter_abwarten(jetzt: dt.datetime) -> list:
+    """Werktags auf „turi2 am Morgen“ von heute warten (max. TURI2_WARTEN_MINUTEN), dann nehmen, was da ist."""
+    heute = jetzt.astimezone(TZ).date()
+    werktag = heute.weekday() < 5
+
+    def morgen_von_heute(liste):
+        return any("am morgen" in e.title.lower() and zeit_aus(e)
+                   and zeit_aus(e).astimezone(TZ).date() == heute for e in liste)
+
+    ende = time.monotonic() + TURI2_WARTEN_MINUTEN * 60
+    while True:
+        newsletter = turi2_newsletter(lade_feed(TURI2_FEED, cache_umgehen=True))
+        if not werktag or morgen_von_heute(newsletter):
+            return newsletter
+        if time.monotonic() >= ende:
+            log(f"turi2: „am Morgen“ von heute nach {TURI2_WARTEN_MINUTEN} min noch nicht da – erscheint ohne.")
+            print("::warning::turi2 am Morgen von heute war nach der Wartezeit noch nicht im Feed.", flush=True)
+            return newsletter
+        log(f"turi2: „am Morgen“ von heute noch nicht im Feed – neuer Versuch in {TURI2_PRUEF_ABSTAND} s")
+        time.sleep(TURI2_PRUEF_ABSTAND)
+
+
 def turi2(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     """turi2-Newsletter der letzten 24 h (am Abend + am Morgen), sonst der neueste."""
     res = Ressort("turi2")
-    feed = lade_feed(TURI2_FEED, cache_umgehen=True)
-    newsletter = [e for e in feed.entries
-                  if any(t.get("term", "").lower() == "newsletter" for t in e.get("tags", []))
-                  and e.title.lower().startswith("turi2 am")]   # keine „Anzeige: …“-Beiträge
+    newsletter = turi2_newsletter_abwarten(jetzt)
     if not newsletter:
         log("turi2: kein Newsletter im Feed gefunden")
         return res

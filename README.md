@@ -1,6 +1,6 @@
 # Jannis’ Morgenlinks – Morgenzeitung für den Xteink X4 (CrossPoint)
 
-Jeden Morgen um ca. 06:35 Uhr (Sommerzeit 07:35 Uhr) baut GitHub Actions ein EPUB aus
+Jeden Morgen um 06:35 Uhr (angestoßen von cron-job.org) baut GitHub Actions ein EPUB aus
 
 - **turi2**: alle Newsletter der letzten 24 h (Abend von gestern und Morgen von heute)
 - **The Verge**: der komplette Feed der letzten 24 h, Volltext
@@ -45,11 +45,17 @@ Am Tolino: *Mehr → Beta-Funktionen → Webbrowser*, die Adresse öffnen und al
 Danach jeden Morgen auf „Ausgabe vom … herunterladen“ tippen, das Buch landet in der Bibliothek.
 (Funktioniert z. B. mit vision 6, shine 3, page 2, epos 3 – nicht mit shine 6, shine color, vision color.)
 
-## Zuverlässiger Start über cron-job.org
+## Start über cron-job.org
 
-GitHubs eigener Zeitplan ist nur „best effort“ (Läufe können sich verspäten oder ausfallen).
-Den eigentlichen Start übernimmt deshalb cron-job.org; der GitHub-Zeitplan bleibt als Rückfallebene
-und baut nichts neu, wenn die Ausgabe schon online ist.
+Die Zeitung wird ausschließlich von außen angestoßen – GitHub hat keinen eigenen Zeitplan
+(der war unzuverlässig: Läufe kamen Stunden zu spät oder gar nicht). Ein Anstoß löst die ganze
+Kette aus: **bauen → veröffentlichen → Erfolgskontrolle**.
+
+- Werktags wartet der Lauf bis zu 30 Minuten auf „turi2 am Morgen“ von heute.
+- Schlägt ein Schritt fehl, stößt der Lauf am Ende **genau eine Wiederholung** an, die nur baut,
+  wenn die Ausgabe noch nicht online ist. GitHub schickt bei Fehlschlägen eine E-Mail.
+
+Einrichtung:
 
 1. **GitHub-Token** (fine-grained) unter <https://github.com/settings/personal-access-tokens/new>:
    nur Repository `xteink-zeitung`, Berechtigung *Actions: Read and write*, sonst nichts.
@@ -60,11 +66,6 @@ und baut nichts neu, wenn die Ausgabe schon online ist.
    - Header: `Accept: application/vnd.github+json`, `Authorization: Bearer <TOKEN>`,
      `X-GitHub-Api-Version: 2022-11-28`
    - Erfolgreiche Antwort: HTTP `204`
-3. **Zweiter Cronjob als Ersatz** (gleiche Einstellungen), täglich **07:20**, aber mit Body
-   `{"ref":"main","inputs":{"modus":"nur-wenn-fehlt"}}` – baut nur, wenn die Ausgabe noch fehlt.
-
-Jeder Lauf prüft am Ende, ob die heutige EPUB öffentlich abrufbar ist; sonst schlägt er fehl und
-GitHub schickt eine E-Mail.
 
 ## Anpassen
 
@@ -78,7 +79,7 @@ Oben in `zeitung.py`:
 | `ZEITUNGSNAME` | Name im Zeitungskopf, auf dem Cover und im Katalog |
 | `*_FEED` | Feed-Adressen |
 
-Uhrzeit ändern: `cron` in `.github/workflows/zeitung.yml` (Angabe in UTC).
+Uhrzeit ändern: im Cronjob bei cron-job.org.
 
 Lokal testen:
 ```bash
