@@ -14,6 +14,7 @@ import hashlib
 import html
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -43,6 +44,10 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 TURI2_FEED = "https://www.turi2.de/feed/"
 VERGE_FEED = "https://www.theverge.com/rss/partner/subscriber-only-full-feed/rss.xml"
 FAZ_FEED = "https://www.faz.net/rss/aktuell/feuilleton/"
+
+LINKS_NAME = "Deine Links"    # selbst gespeicherte Artikel; Feed-Adresse kommt aus der Umgebung (LINKS_FEED)
+LINKS_TAGE = 3                # so lange nach dem Speichern darf ein Link noch erscheinen (< AUSGABEN_BEHALTEN)
+MAX_LINKS = 20                # Obergrenze pro Ausgabe
 
 ZEITFENSTER_STUNDEN = 26      # Artikel der letzten ~24 h (+ Puffer)
 BILDER = True                 # Bilder einbetten (Graustufen-JPEG)
@@ -133,6 +138,7 @@ class Bilder:
         self.items: list[epub.EpubItem] = []
         self.cache: dict[str, str] = {}
         self.pil: dict[str, Image.Image] = {}   # für das Titelbild (Cover)
+        self.leise = False                      # True: keine Adressen ins (öffentliche) Log schreiben
 
     def hole(self, url: str, pflicht: bool = False) -> str | None:
         """pflicht=True: Aufmacherbild eines Artikels, zählt nicht gegen MAX_BILDER."""
@@ -154,7 +160,8 @@ class Bilder:
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=60, optimize=True, progressive=False)
         except Exception as e:  # noqa: BLE001
-            log("  Bild übersprungen:", url[:80], e)
+            if not self.leise:
+                log("  Bild übersprungen:", url[:80], e)
             return None
         name = "img/" + hashlib.sha1(url.encode()).hexdigest()[:16] + ".jpg"
         self.items.append(epub.EpubItem(uid=name.replace("/", "_"), file_name=name,
@@ -266,6 +273,7 @@ def ist_frisch(t: dt.datetime | None, jetzt: dt.datetime) -> bool:
 
 # Titel aller Artikel aus früheren Ausgaben – was dort stand, erscheint nicht noch einmal
 SCHON_GEDRUCKT: set[str] = set()
+LINKS_GEDRUCKT: set[str] = set()      # nur die Rubrik „Deine Links“
 
 
 def titel_norm(t: str) -> str:
@@ -286,6 +294,10 @@ def merke_gedruckte_artikel(out: Path, heute: dt.date) -> None:
             continue
         SCHON_GEDRUCKT.update(titel_norm(t) for t in
                               re.findall(r"""<a href=["']r\d+a\d+\.xhtml["']>([^<]+)</a>""", inhalt))
+        links = re.search(rf"""<a href=["'](r\d+)\.xhtml["']>{LINKS_NAME.upper()}</a>""", inhalt)
+        if links:
+            LINKS_GEDRUCKT.update(titel_norm(t) for t in re.findall(
+                rf"""<a href=["']{links.group(1)}a\d+\.xhtml["']>([^<]+)</a>""", inhalt))
 
 
 def ist_neu(e, jetzt: dt.datetime) -> bool:
@@ -490,6 +502,72 @@ def faz_feuilleton(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     return res
 
 
+def deine_links(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
+    """Selbst gespeicherte Artikel (Instapaper-RSS). Die Actions-Logs sind öffentlich: Hier werden
+    deshalb weder Feed-Adresse noch Titel, Links oder Fehlertexte (enthalten Adressen) ausgegeben."""
+    res = Ressort(LINKS_NAME)
+    adresse = os.environ.get("LINKS_FEED", "").strip()
+    if not adresse:
+        return res
+    try:
+        feed = lade_feed(adresse)
+    except Exception as ex:  # noqa: BLE001
+        print(f"::warning::{LINKS_NAME}: Feed nicht abrufbar ({type(ex).__name__}).", flush=True)
+        return res
+    if not feed.version:         # z. B. die Instapaper-Webseite statt eines Feeds
+        print(f"::warning::{LINKS_NAME}: Unter der Adresse in LINKS_FEED liegt kein RSS-Feed.", flush=True)
+        return res
+
+    neu = []
+    for e in feed.entries:
+        t = zeit_aus(e)
+        titel = e.get("title") or e.get("link", "")
+        if e.get("link") and titel_norm(titel) not in LINKS_GEDRUCKT \
+                and (t is None or jetzt - t <= dt.timedelta(days=LINKS_TAGE)):
+            neu.append((e, titel, t))
+
+    bilder.leise = True
+    try:
+        for e, titel, t in neu[:MAX_LINKS]:
+            res.artikel.append(link_artikel(e, html.unescape(titel), t, bilder))
+    finally:
+        bilder.leise = False
+    ohne = sum(1 for a in res.artikel if a.hinweis)
+    log(f"{LINKS_NAME}: {len(res.artikel)} von {len(feed.entries)} Einträgen neu ({ohne} ohne Volltext)")
+    return res
+
+
+def link_artikel(e, titel: str, t: dt.datetime | None, bilder: Bilder) -> Artikel:
+    """Volltext der verlinkten Seite; bei Bezahlartikeln oder Fehlern nur der Anriss."""
+    inhalt, hinweis, autor = "", "Volltext nicht abrufbar, hier nur der Anriss.", ""
+    anriss = html.escape(klartext(e.get("summary", "")))
+    try:
+        r = session.get(e.link, timeout=30)
+        r.raise_for_status()
+        if "html" in r.headers.get("Content-Type", ""):
+            meta = trafilatura.extract_metadata(r.content)
+            if meta:
+                autor = " · ".join(x for x in (meta.author, meta.sitename) if x)
+                anriss = anriss or html.escape(meta.description or "")
+            if re.search(rb'"isAccessibleForFree"\s*:\s*"?false', r.content, re.I):
+                hinweis = "Bezahlartikel, hier nur der Anriss."
+            else:
+                text = trafilatura.extract(r.content, output_format="html", include_images=False,
+                                           include_links=False, include_tables=False) or ""
+                text = re.sub(r"</?(html|body)[^>]*>", "", text)
+                text = re.sub(r"^\s*<h[1-3][^>]*>.*?</h[1-3]>", "", text, count=1, flags=re.S)
+                if len(klartext(text)) > 200:
+                    inhalt, hinweis = text, ""
+            if meta and meta.image:
+                inhalt = f'<img src="{html.escape(meta.image)}"/>' + (inhalt or f"<p>{anriss}</p>")
+    except Exception:  # noqa: BLE001 – Fehlertext enthält die Adresse, daher nicht loggen
+        pass
+    inhalt = inhalt or f"<p>{anriss}</p>"
+    inhalt += f'<p><a href="{html.escape(e.link)}">Zum Original</a></p>'
+    return Artikel(titel=titel, html=bereinige(inhalt, e.link, bilder), autor=autor, link=e.link,
+                   zeit=t, hinweis=hinweis)
+
+
 # --------------------------------------------------------------------------
 # EPUB
 # --------------------------------------------------------------------------
@@ -687,10 +765,11 @@ def baue_cover(ressorts: list[Ressort], bilder: Bilder, heute: dt.date) -> bytes
     unten = H - 36 - 76 * len(rest)          # Platz für die Meldungen unten ist fest reserviert
     if top:
         a = top.highlight
-        pfad = zuschnitt(bilder, a.bild, W - 2 * R, 225) if a.bild else ""
+        bildhoehe = 225 if len(rest) < 3 else 170
+        pfad = zuschnitt(bilder, a.bild, W - 2 * R, bildhoehe) if a.bild else ""
         if pfad:
             img.paste(bilder.pil[pfad], (R, y))
-            y += 225 + 12
+            y += bildhoehe + 12
         d.text((R, y), top.name.upper() + " · AUFMACHER", font=schrift("fett", 14), fill=0)
         y += 22
         f = schrift("fett", 28)
@@ -750,7 +829,7 @@ def titelseite(ressorts: list[Ressort], dateien: dict[int, str], bilder: Bilder,
         aufmacher = i == 0 and r.name.startswith("FAZ")
         rubrik = html.escape(r.name.upper() + (" · AUFMACHER" if aufmacher else ""))
         teaser = f"<p class='teaser'>{html.escape(a.teaser)}</p>" if a.teaser else ""
-        mehr = f"<p class='mehr'><a href='{href}'>weiterlesen{' (F+)' if a.hinweis else ''} →</a></p>"
+        mehr = f"<p class='mehr'><a href='{href}'>weiterlesen{' (F+)' if a.hinweis.startswith('F+') else ''} →</a></p>"
         if i == 0:
             teile.append(f"<div class='aufmacher'>{bild}<p class='rubrik'>{rubrik}</p>"
                          f"<h2><a href='{href}'>{html.escape(a.titel)}</a></h2>{teaser}{mehr}</div>")
@@ -795,7 +874,7 @@ def baue_epub(ressorts: list[Ressort], bilder: Bilder, heute: dt.date, ziel: Pat
         zeilen.append(f"<p class='toc-ressort'><a href='r{ri}.xhtml'>{html.escape(r.name.upper())}</a></p>")
         for ai, a in enumerate(r.artikel):
             zeilen.append(f"<p class='toc'><a href='r{ri}a{ai}.xhtml'>{html.escape(a.titel)}</a>"
-                          f"{' <em>(F+)</em>' if a.hinweis else ''}</p>")
+                          f"{' <em>(F+)</em>' if a.hinweis.startswith('F+') else ''}</p>")
     inhalt = seite("Inhalt", "".join(zeilen), "inhalt.xhtml", css)
 
     kapitel = [titel, inhalt]
@@ -970,7 +1049,7 @@ def main() -> None:
     bilder = Bilder()
 
     ressorts = []
-    for quelle in (turi2, faz_feuilleton, verge):   # Reihenfolge im EPUB
+    for quelle in (deine_links, turi2, faz_feuilleton, verge):   # Reihenfolge im EPUB
         try:
             ressorts.append(quelle(bilder, jetzt))
         except Exception as e:  # noqa: BLE001 – eine kaputte Quelle soll nicht alles stoppen

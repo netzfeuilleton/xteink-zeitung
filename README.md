@@ -2,6 +2,7 @@
 
 Jeden Morgen um 06:35 Uhr (angestoßen von cron-job.org) baut GitHub Actions ein EPUB aus
 
+- **Deine Links** (optional): in Instapaper gespeicherte Artikel, ganz vorne in der Ausgabe
 - **turi2**: alle Newsletter seit der letzten Ausgabe (Abend von gestern und Morgen von heute)
 - **FAZ Feuilleton**: alle Artikel der letzten 24 h; freie Artikel im Volltext, F+-Artikel nur als Anriss
 - **The Verge**: der komplette Feed der letzten 24 h, Volltext (ohne Deal-Artikel)
@@ -66,6 +67,14 @@ Einrichtung:
    - Header: `Accept: application/vnd.github+json`, `Authorization: Bearer <TOKEN>`,
      `X-GitHub-Api-Version: 2022-11-28`
    - Erfolgreiche Antwort: HTTP `204`
+
+## Deine Links (Instapaper)
+
+1. In Instapaper im Browser die Leseliste oder einen Ordner öffnen → Menü *Download* → **RSS** → Adresse kopieren.
+2. Als Secret hinterlegen (die Adresse enthält einen persönlichen Schlüssel): `gh secret set LINKS_FEED`
+
+Jeder Link erscheint einmal, spätestens drei Tage nach dem Speichern. Bezahlartikel erscheinen nur als Anriss.
+Ohne das Secret entfällt die Rubrik.
 
 ## Anpassen
 

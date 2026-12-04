@@ -55,6 +55,7 @@ jobs:
       - name: Zeitung bauen
         env:
           PFAD: ${{ secrets.ZEITUNG_PFAD }}
+          LINKS_FEED: ${{ secrets.LINKS_FEED }}     # optional: Rubrik „Deine Links“
         run: |
           if [ -z "$PFAD" ]; then echo "Secret ZEITUNG_PFAD fehlt (siehe README)"; exit 1; fi
           EXTRA=""
