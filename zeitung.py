@@ -18,6 +18,7 @@ import re
 import sys
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -263,6 +264,35 @@ def ist_frisch(t: dt.datetime | None, jetzt: dt.datetime) -> bool:
     return t is None or (jetzt - t) <= dt.timedelta(hours=ZEITFENSTER_STUNDEN)
 
 
+# Titel aller Artikel aus früheren Ausgaben – was dort stand, erscheint nicht noch einmal
+SCHON_GEDRUCKT: set[str] = set()
+
+
+def titel_norm(t: str) -> str:
+    return " ".join(html.unescape(t).split())
+
+
+def merke_gedruckte_artikel(out: Path, heute: dt.date) -> None:
+    """Liest die Titel aus den Inhaltsverzeichnissen früherer Ausgaben. Die heutige zählt nicht mit,
+    sonst wäre sie bei einem Neubau am selben Tag leer."""
+    for p in out.glob("zeitung-*.epub"):
+        if p.stem.removeprefix("zeitung-") >= heute.isoformat():
+            continue
+        try:
+            with zipfile.ZipFile(p) as z:
+                inhalt = z.read("EPUB/inhalt.xhtml").decode("utf-8")
+        except (OSError, KeyError, zipfile.BadZipFile) as e:
+            log(f"  {p.name} nicht lesbar, kein Abgleich damit:", e)
+            continue
+        SCHON_GEDRUCKT.update(titel_norm(t) for t in
+                              re.findall(r"""<a href=["']r\d+a\d+\.xhtml["']>([^<]+)</a>""", inhalt))
+
+
+def ist_neu(e, jetzt: dt.datetime) -> bool:
+    """Aus dem Zeitfenster und noch in keiner früheren Ausgabe."""
+    return ist_frisch(zeit_aus(e), jetzt) and titel_norm(e.title) not in SCHON_GEDRUCKT
+
+
 # --------------------------------------------------------------------------
 # Quellen
 # --------------------------------------------------------------------------
@@ -343,13 +373,16 @@ def turi2_newsletter_abwarten(jetzt: dt.datetime) -> list:
 
 
 def turi2(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
-    """turi2-Newsletter der letzten 24 h (am Abend + am Morgen), sonst der neueste."""
+    """turi2-Newsletter seit der letzten Ausgabe (am Abend + am Morgen)."""
     res = Ressort("turi2")
     newsletter = turi2_newsletter_abwarten(jetzt)
     if not newsletter:
         log("turi2: kein Newsletter im Feed gefunden")
         return res
-    auswahl = [e for e in newsletter if ist_frisch(zeit_aus(e), jetzt)] or newsletter[:1]
+    auswahl = [e for e in newsletter if ist_neu(e, jetzt)]
+    if not auswahl:                      # z. B. sonntags
+        log("turi2: kein neuer Newsletter seit der letzten Ausgabe")
+        return res
     for e in auswahl:
         inhalt = e.content[0].value if e.get("content") else e.get("summary", "")
         res.artikel.append(Artikel(titel=html.unescape(e.title),
@@ -409,7 +442,7 @@ def verge(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     aussortiert = 0
     for e in feed.entries:
         t = zeit_aus(e)
-        if not ist_frisch(t, jetzt):
+        if not ist_neu(e, jetzt):
             continue
         if ist_deal(e):
             aussortiert += 1
@@ -426,7 +459,7 @@ def faz_feuilleton(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     feed = lade_feed(FAZ_FEED)
     for e in feed.entries:
         t = zeit_aus(e)
-        if not ist_frisch(t, jetzt):
+        if not ist_neu(e, jetzt):
             continue
         anriss = e.content[0].value if e.get("content") else e.get("summary", "")
         hinweis, inhalt = "", ""
@@ -933,6 +966,7 @@ def main() -> None:
         schreibe_opds(out, base)
         return
 
+    merke_gedruckte_artikel(out, heute)
     bilder = Bilder()
 
     ressorts = []

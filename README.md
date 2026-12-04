@@ -2,7 +2,7 @@
 
 Jeden Morgen um 06:35 Uhr (angestoßen von cron-job.org) baut GitHub Actions ein EPUB aus
 
-- **turi2**: alle Newsletter der letzten 24 h (Abend von gestern und Morgen von heute)
+- **turi2**: alle Newsletter seit der letzten Ausgabe (Abend von gestern und Morgen von heute)
 - **FAZ Feuilleton**: alle Artikel der letzten 24 h; freie Artikel im Volltext, F+-Artikel nur als Anriss
 - **The Verge**: der komplette Feed der letzten 24 h, Volltext (ohne Deal-Artikel)
 
