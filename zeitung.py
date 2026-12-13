@@ -23,7 +23,7 @@ import zipfile
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -70,7 +70,18 @@ CONTAINER = {"div", "td", "th", "section", "article", "center", "span_block"}
 BLOCK = {"p", "h2", "h3", "h4", "ul", "ol", "blockquote", "figure", "hr", "div", "td", "th",
          "table", "tr", "tbody", "thead", "section", "article", "center", "img"}
 
-session = requests.Session()
+# Die FAZ weist Skripte ab, die sich als Browser ausgeben, offen benannte Feed-Programme aber nicht.
+UA_OFFEN = "xteink-zeitung/1.0 (privater RSS-Reader)"
+
+
+class Sitzung(requests.Session):
+    def request(self, method, url, **kw):
+        if f".{urlsplit(url).hostname or ''}".endswith(".faz.net"):
+            kw["headers"] = {**(kw.get("headers") or {}), "User-Agent": UA_OFFEN}
+        return super().request(method, url, **kw)
+
+
+session = Sitzung()
 session.headers["User-Agent"] = UA
 
 
@@ -325,6 +336,13 @@ def lade_feed(url: str, cache_umgehen: bool = False):
     return feedparser.parse(r.content)
 
 
+def pruefe_feed(feed) -> None:
+    """Manche Seiten antworten mit Status 200 und einer Bot-Prüfseite. Ohne diese Kontrolle sähe das
+    aus wie ein Tag ohne Artikel; so meldet main() die fehlende Quelle als Warnung."""
+    if not feed.version:
+        raise ValueError("Antwort ist kein RSS-Feed (Bot-Schutz?)")
+
+
 def ohne_turi2_werbung(h: str) -> str:
     """Entfernt „– Anzeige –“-Blöcke (Marker, Bild, Werbetext) und den Abo-/Werbe-Footer."""
     doc = lhtml.fragment_fromstring(f"<div>{h}</div>")
@@ -451,6 +469,7 @@ def ist_deal(e) -> bool:
 def verge(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     res = Ressort("The Verge")
     feed = lade_feed(VERGE_FEED)
+    pruefe_feed(feed)
     aussortiert = 0
     for e in feed.entries:
         t = zeit_aus(e)
@@ -469,6 +488,7 @@ def verge(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
 def faz_feuilleton(bilder: Bilder, jetzt: dt.datetime) -> Ressort:
     res = Ressort("FAZ Feuilleton")
     feed = lade_feed(FAZ_FEED)
+    pruefe_feed(feed)
     for e in feed.entries:
         t = zeit_aus(e)
         if not ist_neu(e, jetzt):
