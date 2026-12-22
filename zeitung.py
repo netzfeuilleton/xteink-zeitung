@@ -32,7 +32,7 @@ import trafilatura
 from ebooklib import epub
 from lxml import etree
 from lxml import html as lhtml
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 # --------------------------------------------------------------------------
 # Einstellungen
@@ -149,6 +149,7 @@ class Bilder:
         self.items: list[epub.EpubItem] = []
         self.cache: dict[str, str] = {}
         self.pil: dict[str, Image.Image] = {}   # für das Titelbild (Cover)
+        self.groesse: dict[str, tuple[int, int]] = {}
         self.leise = False                      # True: keine Adressen ins (öffentliche) Log schreiben
 
     def hole(self, url: str, pflicht: bool = False) -> str | None:
@@ -162,12 +163,12 @@ class Bilder:
         try:
             r = session.get(url, timeout=20)
             r.raise_for_status()
-            img = Image.open(io.BytesIO(r.content))
-            img = img.convert("L")
+            img = graustufen(Image.open(io.BytesIO(r.content)))
             if img.width < 120 or img.height < 80:   # Icons, Tracking-Pixel
                 return None
             if img.width > BILD_BREITE:
-                img = img.resize((BILD_BREITE, round(img.height * BILD_BREITE / img.width)))
+                img = img.resize((BILD_BREITE, round(img.height * BILD_BREITE / img.width)), Image.LANCZOS)
+            img = schaerfen(img)
             buf = io.BytesIO()
             img.save(buf, "JPEG", quality=60, optimize=True, progressive=False)
         except Exception as e:  # noqa: BLE001
@@ -179,7 +180,25 @@ class Bilder:
                                         media_type="image/jpeg", content=buf.getvalue()))
         self.cache[url] = name
         self.pil[name] = img
+        self.groesse[name] = img.size
         return name
+
+
+def graustufen(img: Image.Image) -> Image.Image:
+    """Farbbild → Graustufen fürs E-Ink-Display: Drehung aus den EXIF-Daten, Transparenz auf Weiß
+    (sonst wird sie schwarz), Kontrast auf den vollen Tonwertumfang, Mitteltöne etwas heller –
+    E-Ink stellt dunkle Töne kaum unterscheidbar dar."""
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+        img = img.convert("RGBA")
+        weiss = Image.new("RGBA", img.size, (255, 255, 255, 255))
+        img = Image.alpha_composite(weiss, img)
+    img = ImageOps.autocontrast(img.convert("L"), cutoff=(1, 0.5))
+    return img.point([round(255 * (v / 255) ** 0.8) for v in range(256)])
+
+
+def schaerfen(img: Image.Image) -> Image.Image:
+    return img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=70, threshold=2))
 
 
 def bereinige(roh: str, basis: str, bilder: Bilder) -> str:
@@ -232,6 +251,10 @@ def bereinige(roh: str, basis: str, bilder: Bilder) -> str:
                 erstes = False
                 el.set("src", pfad)
                 el.set("alt", alt)
+                w, h = bilder.groesse.get(pfad, (0, 0))
+                if w and h:
+                    el.set("width", str(w))
+                    el.set("height", str(h))
             else:
                 el.drop_tree()
             continue
@@ -599,7 +622,7 @@ h1 { font-size: 1.6em; text-align: center; margin: 0.4em 0 0.2em; }
 h2 { font-size: 1.25em; margin: 0.3em 0 0.2em; }
 h3, h4 { font-size: 1.05em; margin: 0.8em 0 0.2em; }
 p { margin: 0 0 0.6em; text-align: left; }
-img { display: block; max-width: 100%; margin: 0.5em auto; }
+img { display: block; max-width: 100%; height: auto; margin: 0.5em auto; }
 blockquote { margin: 0.5em 1em; font-style: italic; }
 a { text-decoration: none; color: #000; }
 
@@ -612,7 +635,7 @@ a { text-decoration: none; color: #000; }
               padding-bottom: 0.3em; margin: 0 0 0.6em; }
 .rubrik { font-size: 0.7em; font-weight: bold; margin: 0.2em 0 0.1em; }
 .aufmacher h2 { font-size: 1.4em; line-height: 1.2; margin: 0.15em 0 0.3em; }
-.aufmacher img, .meldung img { width: 100%; margin: 0.3em 0; }
+.aufmacher img, .meldung img { width: 100%; height: auto; margin: 0.3em 0; }
 .teaser { font-size: 0.95em; margin-bottom: 0.3em; }
 .mehr { font-size: 0.75em; font-style: italic; text-align: right; margin: 0; }
 .meldung { border-top: 1px solid #000; padding-top: 0.4em; margin-top: 0.7em; }
@@ -663,12 +686,13 @@ def zuschnitt(bilder: Bilder, pfad: str, breite: int, hoehe: int) -> str:
         h = round(img.width / ziel)
         oben = (img.height - h) // 3
         box = (0, oben, img.width, oben + h)
-    neu = img.crop(box).resize((breite, hoehe))
+    neu = schaerfen(img.crop(box).resize((breite, hoehe), Image.LANCZOS))
     buf = io.BytesIO()
     neu.save(buf, "JPEG", quality=70)
     bilder.items.append(epub.EpubItem(uid=name.replace("/", "_"), file_name=name,
                                       media_type="image/jpeg", content=buf.getvalue()))
     bilder.pil[name] = neu
+    bilder.groesse[name] = neu.size
     return name
 
 
@@ -845,7 +869,8 @@ def titelseite(ressorts: list[Ressort], dateien: dict[int, str], bilder: Bilder,
         if a.bild:
             pfad = zuschnitt(bilder, a.bild, BILD_BREITE, 270 if i == 0 else 190)
             if pfad:
-                bild = f"<a href='{href}'><img src='{pfad}' alt=''/></a>"
+                w, h = bilder.groesse[pfad]
+                bild = f"<a href='{href}'><img src='{pfad}' alt='' width='{w}' height='{h}'/></a>"
         aufmacher = i == 0 and r.name.startswith("FAZ")
         rubrik = html.escape(r.name.upper() + (" · AUFMACHER" if aufmacher else ""))
         teaser = f"<p class='teaser'>{html.escape(a.teaser)}</p>" if a.teaser else ""
